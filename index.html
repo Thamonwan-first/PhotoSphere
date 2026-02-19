@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <title>Hand Tracking Photo Sphere</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; }
+        #input_video {
+            position: absolute; width: 200px; top: 10px; left: 10px;
+            transform: scaleX(-1); border-radius: 8px; border: 2px solid #fff; z-index: 10;
+        }
+        #ui-hint {
+            position: absolute; bottom: 20px; left: 20px; color: white;
+            font-family: sans-serif; background: rgba(0,0,0,0.6); padding: 15px; border-radius: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <video id="input_video" style="display: none;"></video>
+    <canvas id="output_canvas" width="640" height="480" style="position: absolute; width: 200px; top: 10px; left: 10px; transform: scaleX(-1); border-radius: 8px; border: 2px solid #fff; z-index: 11;"></canvas>
+    <div id="ui-hint">
+        <b>วิธีควบคุม:</b><br>
+        • ขยับมือ: หมุนลูกบอลรูปภาพ<br>
+        • จีบนิ้ว (Pinch): ซูมเข้าไปดูใกล้ๆ<br>
+        • กำมือ (Fist): เร่งความเร็วการหมุน
+    </div>
+
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+
+    <script>
+        const videoElement = document.getElementById('input_video');
+        const outputCanvas = document.getElementById('output_canvas');
+        const outputCtx = outputCanvas.getContext('2d');
+        let targetZoom = 15;
+        let rotationSpeed = 0.002;
+
+        // Global variables for left hand control
+        let previousLeftHandX = null;
+        let previousLeftHandY = null;
+
+        const rotationSensitivity = 2; // Adjust as needed for rotation speed
+        const dragSensitivity = 10;    // Adjust as needed for dragging speed
+
+
+        // --- 1. Setup Three.js Scene ---
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const group = new THREE.Group();
+        const loader = new THREE.TextureLoader();
+
+        const photoFiles = [
+            "E8A3FBDA-C010-4D93-915E-5F5D385512FA.jpg",
+            "IMG_20250828_150906.jpg",
+            "IMG_20250828_150907.jpg",
+            "IMG_20250828_150909.jpg",
+            "IMG_20250828_150913.jpg",
+            "IMG_20250828_150914.jpg",
+            "IMG_20250828_150916.jpg",
+            "IMG_20250828_150917.jpg",
+            "IMG_20250828_150918_1.jpg",
+            "IMG_20250828_150918.jpg",
+            "IMG_20251107_151307.jpg",
+            "IMG_20251107_151309.jpg",
+            "IMG_20251107_151433.jpg",
+            "IMG_20251107_151435.jpg",
+            "IMG_20260202_151002.jpg",
+            "IMG_20260208_125236.jpg",
+            "IMG_5936.JPG",
+            "IMG_5990.JPG",
+            "IMG_5991.JPG",
+            "IMG_5993.JPG",
+            "IMG_5994.JPG",
+            "IMG_5995.JPG",
+            "IMG_5996.JPG",
+            "IMG_5997.JPG",
+            "IMG_5998.JPG",
+            "IMG_5999.JPG",
+            "IMG_6001.JPG",
+            "IMG_6002.JPG",
+            "IMG_6003.JPG",
+            "IMG_6004.JPG",
+            "IMG_6005.JPG",
+            "IMG_6006.JPG",
+            "IMG_6007.JPG",
+            "IMG_6014.JPG",
+            "IMG_6016.JPG",
+            "IMG_6017.JPG",
+            "IMG_6018.JPG",
+            "IMG_6019.JPG",
+            "IMG_6020.JPG",
+            "IMG_6021.JPG",
+            "IMG_6021(1).JPG",
+            "IMG_6022.JPG",
+            "IMG_6023.JPG",
+            "IMG_6024.JPG",
+            "IMG_6025.JPG",
+            "IMG_6026.JPG",
+            "IMG_6027.JPG",
+            "IMG_6028.JPG",
+            "IMG_6029.JPG",
+            "IMG_6037.JPG",
+            "IMG_6038.JPG",
+            "IMG_6039.JPG",
+            "IMG_6040.JPG",
+            "IMG_6041.JPG",
+            "IMG_6042.JPG",
+            "IMG_6043.JPG",
+            "IMG_6044.JPG",
+            "IMG_6045.JPG",
+            "IMG_6653.PNG",
+            "MEITU_20251107_154943087.jpg"
+        ];
+
+        // โหลดรูปภาพทั้งหมดจากโฟลเดอร์ photo
+        for (let i = 0; i < photoFiles.length; i++) {
+            const filename = photoFiles[i];
+            const texture = loader.load(`photo/${filename}`, undefined, undefined, (err) => {
+                console.warn(`ไม่พบไฟล์ photo/${filename}`);
+            });
+
+            const material = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide });
+            const geometry = new THREE.PlaneGeometry(1.5, 1); // ขนาดแผ่นรูปภาพ
+            const mesh = new THREE.Mesh(geometry, material);
+
+            // คำนวณตำแหน่งแบบทรงกลม
+            const phi = Math.acos(-1 + (2 * i) / photoFiles.length);
+            const theta = Math.sqrt(photoFiles.length * Math.PI) * phi;
+            
+            mesh.position.setFromSphericalCoords(8, phi, theta);
+            mesh.lookAt(0, 0, 0); // ให้รูปหันหน้าเข้าหาจุดศูนย์กลาง
+            group.add(mesh);
+        }
+        scene.add(group);
+        camera.position.z = 15;
+
+        // --- 2. Hand Tracking Control ---
+        function onResults(results) {
+            // Draw the camera feed onto the canvas
+            outputCtx.clearRect(0, 0, outputCanvas.width, outputCanvas.height);
+            outputCtx.drawImage(results.image, 0, 0, outputCanvas.width, outputCanvas.height);
+
+            // Set font properties for drawing text on canvas
+            outputCtx.font = '20px Arial';
+            outputCtx.fillStyle = 'blue';
+            outputCtx.textAlign = 'center';
+
+            let leftHand = null;
+            let rightHand = null;
+
+            if (results.multiHandLandmarks && results.multiHandedness) {
+                for (let i = 0; i < results.multiHandedness.length; i++) {
+                    const handedness = results.multiHandedness[i];
+                    const handLandmarks = results.multiHandLandmarks[i];
+
+                    // Draw landmarks and connections for each hand
+                    drawConnectors(outputCtx, handLandmarks, Hands.HAND_CONNECTIONS, { color: '#00FF00', lineWidth: 5 });
+                    drawLandmarks(outputCtx, handLandmarks, { color: '#FF0000', lineWidth: 2 });
+
+                    // --- Fix: Swap left/right hand assignment due to camera mirroring ---
+                    if (handedness.label === 'Left') { // MediaPipe says 'Left' -> User's actual RIGHT hand
+                        rightHand = handLandmarks;      
+                    } else if (handedness.label === 'Right') { // MediaPipe says 'Right' -> User's actual LEFT hand
+                        leftHand = handLandmarks;       
+                    }
+                }
+            }
+            
+            // Initialize rotation speed to 0 (stop) by default, will be updated by right hand
+            rotationSpeed = 0; 
+
+            if (rightHand) {
+                // ตรวจจับการจีบ (Pinch) เพื่อซูม
+                const thumb = rightHand[4];
+                const index = rightHand[8];
+                const dist = Math.hypot(thumb.x - index.x, thumb.y - index.y);
+                
+                // --- Multiple Zoom Levels ---
+                let zoomActionText = "";
+                if (dist < 0.02) { // Very close pinch
+                    targetZoom = 5; // Very close
+                    zoomActionText = "ซูม (เข้ามาก)";
+                } else if (dist < 0.04) { // Normal pinch
+                    targetZoom = 7; // Close
+                    zoomActionText = "ซูม (เข้า)";
+                } else if (dist < 0.08) { // Slightly spread
+                    targetZoom = 10; // Medium
+                    zoomActionText = "ซูม (กลาง)";
+                } else { // Open hand
+                    targetZoom = 15; // Far
+                    zoomActionText = "ซูม (ออก)";
+                }
+
+                // --- Determine Rotation Speed ---
+                const isFist = rightHand[12].y > rightHand[9].y; // Check for fist (middle fingertip below middle finger base)
+                const isOpenHandThreshold = 0.1; 
+                const isHandOpenForSpeed = dist > isOpenHandThreshold; // If dist is large, implies fingers are spread
+
+                if (isFist) {
+                    rotationSpeed = 0.04; // Fast
+                } else if (isHandOpenForSpeed) {
+                    rotationSpeed = 0.002; // Slow
+                } else {
+                    rotationSpeed = 0; // Stop (neutral hand)
+                }
+                
+                // --- Determine rightHandAction for display on canvas ---
+                let currentRightHandAction = "ตรวจไม่พบ"; // Local variable for canvas display
+                if (dist < 0.08) { // If any level of pinch/spread for zoom is active
+                    currentRightHandAction = zoomActionText; // Use the zoom action text
+                } else if (isFist) {
+                    currentRightHandAction = "กำมือ (หมุนเร็ว)";
+                } else if (isHandOpenForSpeed) { // Use the same condition for "open hand"
+                    currentRightHandAction = "แบมือ (หมุนช้า)";
+                } else {
+                    currentRightHandAction = "มือปกติ (หยุด)";
+                }
+
+                // Draw right hand action text on canvas
+                outputCtx.fillText(currentRightHandAction, rightHand[0].x * outputCanvas.width, rightHand[0].y * outputCanvas.height - 10);
+
+
+            } else {
+                targetZoom = 15; // Default zoom if no right hand
+            }
+
+            if (leftHand) {
+                let currentLeftHandAction = "รอการจีบนิ้ว"; // Default inactive state for canvas display
+                // Calculate rotation from left hand movement
+                const currentHandX = leftHand[0].x; // Wrist X
+                const currentHandY = leftHand[0].y; // Wrist Y
+
+                // --- Detect Left Hand Pinch for activation ---
+                const leftThumb = leftHand[4];
+                const leftIndex = leftHand[8];
+                const leftHandDist = Math.hypot(leftThumb.x - leftIndex.x, leftThumb.y - leftIndex.y);
+                const isLeftHandPinching = leftHandDist < 0.04; // Use same threshold as right hand pinch
+
+                if (isLeftHandPinching) {
+                    currentLeftHandAction = "จีบนิ้ว (หมุน)";
+                    if (previousLeftHandX !== null && previousLeftHandY !== null) {
+                        const deltaX = currentHandX - previousLeftHandX;
+                        const deltaY = currentHandY - previousLeftHandY;
+
+                        // Apply rotation directly
+                        group.rotation.y += deltaX * rotationSensitivity; // Move hand right -> rotate right
+                        group.rotation.x += deltaY * rotationSensitivity; // Move hand down -> rotate up
+
+                        // Keep position centered (disable dragging)
+                        group.position.x = 0;
+                        group.position.y = 0;
+                    }
+                } else {
+                    currentLeftHandAction = "รอการจีบนิ้ว"; // Or some other indication that it's inactive
+                    // Ensure it snaps to center when not pinching
+                    group.position.x = 0;
+                    group.position.y = 0;
+                }
+
+                previousLeftHandX = currentHandX;
+                previousLeftHandY = currentHandY;
+
+                // Draw left hand action text on canvas
+                outputCtx.fillText(currentLeftHandAction, leftHand[0].x * outputCanvas.width, leftHand[0].y * outputCanvas.height - 10);
+
+            } else {
+                previousLeftHandX = null;
+                previousLeftHandY = null;
+                // Ensure it snaps to center when no left hand
+                group.position.x = 0;
+                group.position.y = 0;
+            }
+        }
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+        hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.5 });
+        hands.onResults(onResults);
+
+        const cameraInst = new Camera(videoElement, {
+            onFrame: async () => { await hands.send({image: videoElement}); },
+            width: 640, height: 480
+        });
+        cameraInst.start();
+
+        // --- 3. Animation Loop ---
+        function animate() {
+            requestAnimationFrame(animate);
+            camera.position.z += (targetZoom - camera.position.z) * 0.1; // Smooth Zoom
+
+            // Auto rotate based on right hand speed control (always active)
+            group.rotation.y += rotationSpeed; 
+            
+            // Manual rotation and position are applied directly in onResults when leftHand is active.
+            // No additional logic needed here for manual control.
+
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
