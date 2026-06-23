@@ -5,10 +5,7 @@
     <title>Hand Tracking Photo Sphere</title>
     <style>
         body { margin: 0; overflow: hidden; background-color: #000; }
-        #input_video {
-            position: absolute; width: 200px; top: 10px; left: 10px;
-            transform: scaleX(-1); border-radius: 8px; border: 2px solid #fff; z-index: 10;
-        }
+
         #ui-hint {
             position: absolute; bottom: 20px; left: 20px; color: white;
             font-family: sans-serif; background: rgba(0,0,0,0.6); padding: 15px; border-radius: 10px;
@@ -44,7 +41,7 @@
         let previousLeftHandY = null;
 
         const rotationSensitivity = 2; // Adjust as needed for rotation speed
-        const dragSensitivity = 10;    // Adjust as needed for dragging speed
+
 
 
         // --- 1. Setup Three.js Scene ---
@@ -254,15 +251,11 @@
                         group.rotation.y += deltaX * rotationSensitivity; // Move hand right -> rotate right
                         group.rotation.x += deltaY * rotationSensitivity; // Move hand down -> rotate up
 
-                        // Keep position centered (disable dragging)
-                        group.position.x = 0;
-                        group.position.y = 0;
+
                     }
                 } else {
                     currentLeftHandAction = "รอการจีบนิ้ว"; // Or some other indication that it's inactive
-                    // Ensure it snaps to center when not pinching
-                    group.position.x = 0;
-                    group.position.y = 0;
+
                 }
 
                 previousLeftHandX = currentHandX;
@@ -274,9 +267,7 @@
             } else {
                 previousLeftHandX = null;
                 previousLeftHandY = null;
-                // Ensure it snaps to center when no left hand
-                group.position.x = 0;
-                group.position.y = 0;
+
             }
         }
         const hands = new Hands({
